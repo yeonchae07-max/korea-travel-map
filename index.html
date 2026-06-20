@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>대한민국 여행 기록 서비스</title>
+    <style>
+        :root {
+            --primary-color: #4a90e2;
+            --bg-color: #f5f7fa;
+            --card-bg: #ffffff;
+        }
+        body {
+            font-family: 'Malgun Gothic', dotum, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        header {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .container {
+            display: flex;
+            gap: 40px;
+            max-width: 1200px;
+            width: 100%;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        /* 지도 영역 */
+        .map-container {
+            flex: 1;
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            position: relative;
+        }
+        svg {
+            width: 100%;
+            height: 500px;
+        }
+        .region {
+            fill: #e0e0e0;
+            stroke: #ffffff;
+            stroke-width: 2;
+            cursor: pointer;
+            transition: fill 0.3s, opacity 0.3s;
+        }
+        .region:hover {
+            fill: #b3d4fc;
+        }
+        .region.active {
+            stroke: var(--primary-color);
+            stroke-width: 3;
+        }
+        /* 툴팁 (마우스 오버 지역명) */
+        .tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            padding: 6px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            display: none;
+            pointer-events: none;
+            z-index: 10;
+        }
+        /* 우측 사이드바 (사진 업로드 및 일기장) */
+        .sidebar {
+            width: 350px;
+            background: var(--card-bg);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .hidden {
+            display: none;
+        }
+        h2 { margin-top: 0; color: #333; }
+        .input-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            resize: none;
+            font-family: inherit;
+        }
+        input[type="file"] {
+            width: 100%;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        button:hover {
+            background-color: #357abd;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🗺️ 대한민국 여행 기록 서비스</h1>
+    <p>지도를 클릭해 여행 사진을 채우고 일기를 남겨보세요.</p>
+</header>
+
+<div class="container">
+    <div class="map-container">
+        <div class="tooltip" id="tooltip">지역명</div>
+        <svg viewBox="0 0 400 500">
+            <defs>
+                </defs>
+            
+            <path id="seoul" class="region" data-name="서울특별시" d="M 150,150 L 200,130 L 220,160 L 170,190 Z" />
+            <path id="busan" class="region" data-name="부산광역시" d="M 280,350 L 330,340 L 320,380 L 270,370 Z" />
+            <path id="jeju" class="region" data-name="제주특별자치도" d="M 120,440 L 190,430 L 180,460 L 110,450 Z" />
+        </svg>
+    </div>
+
+    <div class="sidebar" id="editor-sidebar">
+        <div id="placeholder-text">
+            <h3>지역을 선택해주세요</h3>
+            <p>지도에서 추억을 기록할 지역을 클릭하면 일기장과 사진 업로드 창이 나타납니다.</p>
+        </div>
+        
+        <div id="editor-form" class="hidden">
+            <h2 id="selected-region-name">지역 이름</h2>
+            
+            <div class="input-group">
+                <label>📷 지역 사진 넣기</label>
+                <input type="file" id="image-upload" accept="image/*">
+            </div>
+            
+            <div class="input-group">
+                <label>📝 여행 일기 (메모장)</label>
+                <textarea id="diary-text" placeholder="이 지역에서 어떤 추억을 쌓으셨나요?"></textarea>
+            </div>
+            
+            <button id="save-btn">저장하기</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 각 지역별 데이터(사진 데이터 URL, 일기 텍스트)를 저장할 객체
+    const travelData = {};
+
+    const regions = document.querySelectorAll('.region');
+    const tooltip = document.getElementById('tooltip');
+    const sidebarForm = document.getElementById('editor-form');
+    const sidebarPlaceholder = document.getElementById('placeholder-text');
+    const selectedRegionName = document.getElementById('selected-region-name');
+    const diaryText = document.getElementById('diary-text');
+    const imageUpload = document.getElementById('image-upload');
+    const saveBtn = document.getElementById('save-btn');
+    const svgDefs = document.querySelector('defs');
+
+    let currentSelectedRegionId = null;
+
+    // 1. 마우스 오버 및 클릭 이벤트 설정 (지도 상호작용)
+    regions.forEach(region => {
+        // 마우스 올렸을 때 지역명 노출
+        region.addEventListener('mousemove', (e) => {
+            tooltip.style.display = 'block';
+            tooltip.innerText = region.getAttribute('data-name');
+            tooltip.style.left = (e.offsetX + 15) + 'px';
+            tooltip.style.top = (e.offsetY + 15) + 'px';
+        });
+
+        region.addEventListener('mouseleave', () => {
+            tooltip.style.display = 'none';
+        });
+
+        // 지역 클릭 시 선택 상태 변경 및 편집창 활성화
+        region.addEventListener('click', () => {
+            regions.forEach(r => r.classList.remove('active'));
+            region.classList.add('active');
+
+            currentSelectedRegionId = region.id;
+            const regionName = region.getAttribute('data-name');
+
+            // UI 전환
+            sidebarPlaceholder.classList.add('hidden');
+            sidebarForm.classList.remove('hidden');
+            selectedRegionName.innerText = regionName;
+
+            // 기존에 저장된 데이터가 있다면 불러오기
+            if (travelData[currentSelectedRegionId]) {
+                diaryText.value = travelData[currentSelectedRegionId].diary || '';
+            } else {
+                diaryText.value = '';
+            }
+            imageUpload.value = ''; // 파일 인풋 초기화
+        });
+    });
+
+    // 2. 저장 버튼 클릭 시 데이터 저장 및 지도 업데이트
+    saveBtn.addEventListener('click', () => {
+        if (!currentSelectedRegionId) return;
+
+        if (!travelData[currentSelectedRegionId]) {
+            travelData[currentSelectedRegionId] = {};
+        }
+
+        // 일기 내용 저장
+        travelData[currentSelectedRegionId].diary = diaryText.value;
+
+        // 사진 파일 처리
+        const file = imageUpload.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const imageUrl = e.target.result;
+                travelData[currentSelectedRegionId].image = imageUrl;
+                
+                // SVG 패스 내부에 이미지를 넣기 위한 패턴 생성 및 적용
+                applyImageToSvg(currentSelectedRegionId, imageUrl);
+            }
+            reader.readAsDataURL(file);
+        }
+
+        alert(`${selectedRegionName.innerText}의 추억이 성공적으로 저장되었습니다!`);
+    });
+
+    // 3. 사진을 SVG 모양에 맞춰 채우는 핵심 함수
+    function applyImageToSvg(regionId, imageUrl) {
+        let pattern = document.getElementById(`pattern-${regionId}`);
+        
+        // 패턴이 없으면 새로 생성, 있으면 이미지 경로만 변경
+        if (!pattern) {
+            pattern = document.createElementNS('http://www.w3.org/2000/svg', 'pattern');
+            pattern.setAttribute('id', `pattern-${regionId}`);
+            pattern.setAttribute('patternUnits', 'userSpaceOnUse');
+            // 단순 구현을 위해 고정 크기 배정 (필요시 바운딩박스로 정밀 계산 가능)
+            pattern.setAttribute('width', '400');
+            pattern.setAttribute('height', '500');
+
+            const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+            image.setAttribute('href', imageUrl);
+            image.setAttribute('width', '400');
+            image.setAttribute('height', '500');
+            image.setAttribute('preserveAspectRatio', 'xMidYMid slice'); // 가로세로 비율 맞춤
+
+            pattern.appendChild(image);
+            svgDefs.appendChild(pattern);
+        } else {
+            pattern.querySelector('image').setAttribute('href', imageUrl);
+        }
+
+        // 해당 행정구역의 fill(채우기) 속성을 방금 만든 패턴으로 지정
+        const targetRegion = document.getElementById(regionId);
+        targetRegion.style.fill = `url(#pattern-${regionId})`;
+    }
+</script>
+
+</body>
+</html>
